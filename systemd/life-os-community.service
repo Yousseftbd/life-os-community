@@ -1,0 +1,22 @@
+[Unit]
+Description=Life OS Community — local planning assistant
+After=graphical-session.target
+
+[Service]
+Type=simple
+ExecStart="@NODE@" "@ROOT@/src/server/main.ts"
+Environment="LIFEOS_PORT=@PORT@"
+Environment="LIFEOS_DATA=@DATA@"
+# Optional: put ANTHROPIC_API_KEY=... in this file (chmod 600) to enable the AI box.
+EnvironmentFile=-%h/.config/life-os-community/env
+Environment=DBUS_SESSION_BUS_ADDRESS=unix:path=%t/bus
+Restart=on-failure
+RestartSec=5
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ReadWritePaths="@DATA@"
+
+[Install]
+WantedBy=default.target

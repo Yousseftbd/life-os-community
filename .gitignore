@@ -1,0 +1,12 @@
+# runtime data and secrets: never commit
+*.db
+*.db-*
+backups/
+.env
+.env.*
+!.env.example
+*.log
+node_modules/
+# local session notes
+JOURNAL.md
+screenshots-local/

@@ -1,0 +1,26 @@
+name: CI
+on: [push, pull_request]
+permissions: { contents: read }
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix: { node: ['22.x', '24.x', '26.x'] }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '${{ matrix.node }}' }
+      - run: npm ci
+      - run: npm test
+      - run: npm run test:smoke
+  e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '26.x' }
+      - run: npm ci
+      - run: npm run test:e2e
+        env: { CHROMIUM_BIN: google-chrome }
+      - run: npm run test:i18n
+        env: { CHROMIUM_BIN: google-chrome }

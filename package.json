@@ -1,0 +1,17 @@
+{
+  "name": "life-os-community",
+  "version": "1.0.0",
+  "description": "A local-first personal planning and productivity system that adapts to your real-life constraints.",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22.23.0" },
+  "scripts": {
+    "start": "node src/server/main.ts",
+    "demo": "bin/life-os demo",
+    "test": "node --test --test-reporter=spec src/engine/*.test.ts src/server/*.test.ts",
+    "test:smoke": "node tests/smoke.mjs",
+    "test:e2e": "node tests/e2e.mjs && node tests/e2e-community.mjs",
+    "test:i18n": "node tests/i18n-coverage.mjs"
+  }
+}

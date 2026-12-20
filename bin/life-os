@@ -1,0 +1,72 @@
+#!/usr/bin/env bash
+# Life OS Community — run, stop, back up, restore, uninstall. Needs only Node.js (no npm install).
+set -euo pipefail
+ROOT="$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)"
+CMD="${1:-help}"
+[ "$CMD" = "demo" ] && export LIFEOS_DEMO=1
+# Port: an explicit LIFEOS_PORT wins; otherwise 47851 (normal) or 47852 (demo). Never inherited from a previous default.
+if [ "${LIFEOS_DEMO:-0}" = "1" ]; then DEF_PORT=47852; SUFFIX="-demo"; else DEF_PORT=47851; SUFFIX=""; fi
+PORT="${LIFEOS_PORT:-$DEF_PORT}"
+case "$PORT" in ''|*[!0-9]*) echo "Invalid LIFEOS_PORT: $PORT" >&2; exit 2 ;; esac
+{ [ "$PORT" -ge 1024 ] && [ "$PORT" -le 65535 ]; } || { echo "Invalid LIFEOS_PORT (1024-65535): $PORT" >&2; exit 2; }
+DATA="${LIFEOS_DATA:-${XDG_DATA_HOME:-$HOME/.local/share}/life-os-community$SUFFIX}"
+URL="http://127.0.0.1:$PORT"
+UNIT_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
+UNIT="$UNIT_DIR/life-os-community.service"
+export LIFEOS_PORT="$PORT" LIFEOS_DATA="$DATA" LIFEOS_URL="$URL"
+
+need_node() { command -v node >/dev/null || { echo "Node.js is required (see README: Requirements)." >&2; exit 1; }; }
+cli() { node "$ROOT/src/server/cli.ts" "$@"; }   # user values travel as arguments / environment, never inside code
+up() { cli health 2>/dev/null; }
+open_ui() {
+  if command -v chromium >/dev/null && [ -z "${LIFEOS_BROWSER_TAB:-}" ]; then chromium --app="$URL" --user-data-dir="$DATA/ui-profile"; return; fi
+  if command -v xdg-open >/dev/null; then xdg-open "$URL"; return; fi
+  echo "Open $URL in your browser."
+}
+
+need_node
+case "$CMD" in
+  run)  # foreground, Ctrl+C to stop
+    cd "$ROOT" && exec node src/server/main.ts ;;
+  demo) # synthetic data only, own folder and port. "life-os demo --open" also opens the window.
+    cd "$ROOT"
+    if [ "${2:-}" = "--open" ]; then
+      node src/server/main.ts & SRV=$!
+      trap 'kill "$SRV" 2>/dev/null' EXIT INT TERM
+      for _ in $(seq 1 50); do up && break; kill -0 "$SRV" 2>/dev/null || exit 1; sleep 0.2; done
+      up && open_ui
+      kill "$SRV" 2>/dev/null; wait "$SRV" 2>/dev/null || true
+    else exec node src/server/main.ts; fi ;;
+  install)  # optional: user service (Linux/systemd) that starts at login
+    command -v systemctl >/dev/null || { echo "systemd not found: use 'life-os run' instead." >&2; exit 1; }
+    mkdir -p "$DATA/backups" "$UNIT_DIR"; chmod 700 "$DATA" "$DATA/backups"
+    LIFEOS_NODE="$(readlink -f "$(command -v node)")" LIFEOS_ROOT="$ROOT" cli unit "$ROOT/systemd/life-os-community.service" > "$UNIT.tmp" && mv "$UNIT.tmp" "$UNIT"
+    systemctl --user daemon-reload && systemctl --user enable --now life-os-community.service
+    echo "Service installed and started ($URL). Open it with: life-os open" ;;
+  uninstall)  # removes the service only; your data stays
+    systemctl --user disable --now life-os-community.service 2>/dev/null || true
+    rm -f "$UNIT"; systemctl --user daemon-reload 2>/dev/null || true
+    echo "Service removed. Your data is KEPT in $DATA (delete it yourself if you want: rm -rf '$DATA')" ;;
+  start|stop|restart|status) systemctl --user "$1" life-os-community.service --no-pager ;;
+  logs) journalctl --user -u life-os-community.service --no-pager -n "${2:-40}" ;;
+  open) up || { echo "Not running at $URL. Start it with 'life-os run' or 'life-os start'." >&2; exit 1; }; open_ui ;;
+  backup) cli backup ;;
+  export) cli export "${2:-$HOME/life-os-export-$(date +%F).json}" ;;
+  restore)  # life-os restore FILE.db — stop the app first. Validated on a private copy, swapped in atomically, previous DB kept aside.
+    [ -n "${2:-}" ] || { echo "usage: life-os restore BACKUP.db" >&2; exit 2; }
+    cli restore "$2" ;;   # refuses while any server uses this data folder (lock file), whatever its port
+  test) cd "$ROOT" && exec node --test --test-reporter=spec src/engine/*.test.ts src/server/*.test.ts ;;
+  *) cat <<H
+life-os <command>
+  run | demo               run in the foreground (demo = synthetic data, separate folder & port)
+  open                     open the UI (needs a running server)
+  install | uninstall      optional systemd user service (Linux); uninstall keeps your data
+  start | stop | restart | status | logs [n]   control the service
+  backup | export [file]   consistent SQLite snapshot | JSON export
+  restore FILE.db          restore a backup (app must be stopped)
+  test                     run the unit/integration tests
+  demo --open              same, and open the window
+Env: LIFEOS_PORT (default 47851; demo 47852), LIFEOS_DATA, ANTHROPIC_API_KEY (optional AI box)
+H
+  ;;
+esac
